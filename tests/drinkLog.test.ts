@@ -86,9 +86,14 @@ describe('drinks among the other activities', () => {
     expect(getActivityEndpoint(drink as any)).toBe('drink-log');
   });
 
-  it('get a visible tile at the end of an already saved tile order', () => {
-    const { order, visible } = mergeMissingActivityTiles({ order: ['sleep', 'feed', 'note'], visible: ['sleep'] });
-    expect(order.at(-1)).toBe('drink');
+  it('get a visible tile right after food in an already saved tile order', () => {
+    const { order, visible } = mergeMissingActivityTiles({ order: ['sleep', 'feed', 'diaper', 'food', 'note'], visible: ['sleep'] });
+    expect(order.slice(0, 6)).toEqual(['sleep', 'feed', 'diaper', 'food', 'drink', 'note']);
     expect(visible).toContain('drink');
+  });
+
+  it('keep the place the user gave their tile', () => {
+    const order = [...mergeMissingActivityTiles({ order: [] }).order].filter((tile) => tile !== 'drink').concat('drink');
+    expect(mergeMissingActivityTiles({ order, visible: ['sleep'] })).toEqual({ order, visible: ['sleep'] });
   });
 });
