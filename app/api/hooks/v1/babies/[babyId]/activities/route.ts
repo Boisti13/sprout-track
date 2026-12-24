@@ -9,9 +9,11 @@ import { BATH_TYPES, BOTTLE_TYPES, DIAPER_COLORS, DIAPER_CONDITIONS, FEED_SIDES,
 import { FOOD_FIELDS, formatFoodDetails, getDefaultSolidsUnit, loadFoodCatalog, parseEnjoyment, parseFoodAmount, parseFoodItemInputs, planFoodUnit, resolveFoodItems, resolveItemUnits } from '../../../food';
 import { buildFoodLogFoodFields, deriveMealAmountFromItems } from '@/src/utils/foodLogUtils';
 import { findExistingFoodLog } from '@/scripts/convert-solids-feeds-runner';
+import { getDefaultBottleUnit } from '../../../../../utils/default-bottle-unit';
+import { parseDrinkFields } from '@/src/utils/drinkLog';
 import { resolveCatalogFoodName } from '@/scripts/convert-solids-feeds-core';
 
-const VALID_TYPES = ['sleep', 'feed', 'diaper', 'note', 'pump', 'play', 'bath', 'measurement', 'medicine', 'supplement', 'food'] as const;
+const VALID_TYPES = ['sleep', 'feed', 'diaper', 'note', 'pump', 'play', 'bath', 'measurement', 'medicine', 'supplement', 'food', 'drink'] as const;
 type ActivityType = typeof VALID_TYPES[number];
 
 // Fields each POST handler actually consumes, plus the shared fields
@@ -30,7 +32,10 @@ const TYPE_FIELDS: Record<ActivityType, readonly string[]> = {
   medicine: ['type', 'time', 'caretakerName', 'medicineName', 'amount', 'unitAbbr', 'notes'],
   supplement: ['type', 'time', 'caretakerName', 'supplementName', 'medicineName', 'amount', 'unitAbbr', 'notes'],
   food: ['type', 'time', 'caretakerName', ...FOOD_FIELDS],
+  drink: ['type', 'time', 'caretakerName', 'drinkType', 'amount', 'unitAbbr', 'notes'],
 };
+
+const DRINK_ERROR_CODES = { drinkType: 'INVALID_DRINK_TYPE', drinkAmount: 'INVALID_AMOUNT', unitAbbr: 'INVALID_UNIT', notes: 'INVALID_NOTES' } as const;
 
 function rejectUnknownFields(type: ActivityType, body: Record<string, unknown>): string | null {
   const allowed = new Set(TYPE_FIELDS[type]);
@@ -418,6 +423,25 @@ async function handleGet(req: NextRequest, ctx: ApiKeyContext, routeContext: any
           id: r.id,
           time: r.time.toISOString(),
           details: formatFoodDetails(r, catalog),
+          caretakerName: r.caretaker?.name || null,
+        }));
+      })
+    );
+  }
+
+  if (types.includes('drink')) {
+    queries.push(
+      prisma.drinkLog.findMany({
+        where: { babyId, deletedAt: null, time: { gte: since } },
+        orderBy: { time: 'desc' },
+        take: limit,
+        include: { caretaker: { select: { name: true } } },
+      }).then((rows) => {
+        rows.forEach((r) => activities.push({
+          activityType: 'drink',
+          id: r.id,
+          time: r.time.toISOString(),
+          details: { drinkType: r.drinkType, amount: r.drinkAmount, unitAbbr: r.unitAbbr, notes: r.notes },
           caretakerName: r.caretaker?.name || null,
         }));
       })
@@ -908,6 +932,15 @@ async function handlePost(req: NextRequest, ctx: ApiKeyContext, routeContext: an
         });
         notifyActivityCreated(babyId, 'play', { caretakerId }, { type: playType, activities }).catch(console.error);
         return hookSuccess({ activityType: 'play', id: result.id, time: result.startTime.toISOString(), details: { type: playType, duration: playDuration } }, { familyId, babyId }, rl.headers);
+      }
+
+      case 'drink': {
+        const parsed = parseDrinkFields({ ...body, drinkAmount: body.amount }, await getDefaultBottleUnit(familyId));
+        if (!parsed.ok) return hookError(DRINK_ERROR_CODES[parsed.field], parsed.error, 400, rl.headers);
+        result = await prisma.drinkLog.create({
+          data: { ...parsed.data, drinkType: parsed.data.drinkType!, time, babyId, caretakerId, familyId },
+        });
+        return hookSuccess({ activityType: 'drink', id: result.id, time: result.time.toISOString(), details: { drinkType: result.drinkType, amount: result.drinkAmount, unitAbbr: result.unitAbbr, notes: result.notes } }, { familyId, babyId }, rl.headers);
       }
 
       case 'food':

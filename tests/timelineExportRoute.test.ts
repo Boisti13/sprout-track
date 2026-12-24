@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => {
       breastMilkAdjustment: findMany(),
       vaccineLog: findMany(),
       foodLog: findMany(),
+      drinkLog: findMany(),
     },
   };
 });
@@ -59,6 +60,7 @@ const findManyDelegates = [
   mocks.prisma.breastMilkAdjustment,
   mocks.prisma.vaccineLog,
   mocks.prisma.foodLog,
+  mocks.prisma.drinkLog,
 ];
 
 beforeEach(() => {

@@ -12,6 +12,7 @@ import MeasurementForm from '@/src/components/forms/MeasurementForm';
 import GiveMedicineForm from '@/src/components/forms/GiveMedicineForm';
 import ActivityForm from '@/src/components/forms/ActivityForm';
 import VaccineForm from '@/src/components/forms/VaccineForm';
+import DrinkForm from '@/src/components/forms/DrinkForm';
 import FoodForm from '@/src/components/forms/FoodForm';
 import { ActivityType, FilterType, FullLogTimelineProps } from './full-log-timeline.types';
 import FullLogFilter from './FullLogFilter';
@@ -20,7 +21,8 @@ import FullLogActivityList from './FullLogActivityList';
 import FullLogActivityDetails from './FullLogActivityDetails';
 import FullLogExportButton from './FullLogExportButton';
 import { getActivityEndpoint, getActivityTime } from '@/src/components/Timeline/utils';
-import { PumpLogResponse, MedicineLogResponse, BreastMilkAdjustmentResponse, PlayLogResponse, VaccineLogResponse, FoodLogResponse } from '@/app/api/types';
+import { drinkTypeLabel, isDrinkActivity } from '@/src/utils/drinkLog';
+import { PumpLogResponse, MedicineLogResponse, BreastMilkAdjustmentResponse, PlayLogResponse, VaccineLogResponse, FoodLogResponse, DrinkLogResponse } from '@/app/api/types';
 import { cn } from '@/src/lib/utils';
 import styles from './full-log-timeline.styles';
 import { useLocalization } from '@/src/context/localization';
@@ -44,7 +46,7 @@ const FullLogTimeline: React.FC<FullLogTimelineProps> = ({
   const [settings, setSettings] = useState<Settings | null>(null);
   const [selectedActivity, setSelectedActivity] = useState<ActivityType | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterType>(null);
-  const [editModalType, setEditModalType] = useState<'sleep' | 'feed' | 'diaper' | 'note' | 'bath' | 'pump' | 'breast-milk-adjustment' | 'milestone' | 'measurement' | 'medicine' | 'play' | 'vaccine' | 'food' | null>(null);
+  const [editModalType, setEditModalType] = useState<'sleep' | 'feed' | 'diaper' | 'note' | 'bath' | 'pump' | 'breast-milk-adjustment' | 'milestone' | 'measurement' | 'medicine' | 'play' | 'vaccine' | 'food' | 'drink' | null>(null);
   const [itemsPerPage, setItemsPerPage] = useState(20);
   const [currentPage, setCurrentPage] = useState(1);
   const [isLoading, setIsLoading] = useState(false);
@@ -211,6 +213,11 @@ const FullLogTimeline: React.FC<FullLogTimelineProps> = ({
       return false;
     }
     
+    if (isDrinkActivity(activity)) {
+      return [activity.drinkType, drinkTypeLabel(activity.drinkType, t), activity.drinkAmount?.toString(), activity.unitAbbr, activity.notes]
+        .some((value) => value?.toLowerCase().includes(searchLower));
+    }
+
     if (isPumpActivity(activity)) {
       if (activity.leftAmount && activity.leftAmount.toString().includes(searchLower)) return true;
       if (activity.rightAmount && activity.rightAmount.toString().includes(searchLower)) return true;
@@ -299,6 +306,8 @@ const FullLogTimeline: React.FC<FullLogTimelineProps> = ({
               return 'content' in activity;
             case 'bath':
               return 'soapUsed' in activity;
+            case 'drink':
+              return 'drinkType' in activity;
             case 'pump':
               return 'leftAmount' in activity || 'rightAmount' in activity;
             case 'breast-milk-adjustment':
@@ -358,6 +367,8 @@ const FullLogTimeline: React.FC<FullLogTimelineProps> = ({
               return 'content' in activity;
             case 'bath':
               return 'soapUsed' in activity;
+            case 'drink':
+              return 'drinkType' in activity;
             case 'pump':
               return 'leftAmount' in activity || 'rightAmount' in activity;
             case 'breast-milk-adjustment':
@@ -411,7 +422,7 @@ const FullLogTimeline: React.FC<FullLogTimelineProps> = ({
   };
 
   // Handle activity editing
-  const handleEdit = (activity: ActivityType, type: 'sleep' | 'feed' | 'diaper' | 'note' | 'bath' | 'pump' | 'breast-milk-adjustment' | 'milestone' | 'measurement' | 'medicine' | 'play' | 'vaccine' | 'food') => {
+  const handleEdit = (activity: ActivityType, type: 'sleep' | 'feed' | 'diaper' | 'note' | 'bath' | 'pump' | 'breast-milk-adjustment' | 'milestone' | 'measurement' | 'medicine' | 'play' | 'vaccine' | 'food' | 'drink') => {
     setSelectedActivity(activity);
     setEditModalType(type);
   };
@@ -643,6 +654,21 @@ const FullLogTimeline: React.FC<FullLogTimelineProps> = ({
             initialTime={'startTime' in selectedActivity && selectedActivity.startTime ? String(selectedActivity.startTime) : getActivityTime(selectedActivity)}
             activity={'activities' in selectedActivity && 'type' in selectedActivity ?
               (selectedActivity as unknown as PlayLogResponse) : undefined}
+            onSuccess={() => {
+              setEditModalType(null);
+              setSelectedActivity(null);
+              onActivityDeleted?.();
+            }}
+          />
+          <DrinkForm
+            isOpen={editModalType === 'drink'}
+            onClose={() => {
+              setEditModalType(null);
+              setSelectedActivity(null);
+            }}
+            babyId={selectedActivity.babyId}
+            initialTime={getActivityTime(selectedActivity)}
+            activity={'drinkType' in selectedActivity ? (selectedActivity as unknown as DrinkLogResponse) : undefined}
             onSuccess={() => {
               setEditModalType(null);
               setSelectedActivity(null);
